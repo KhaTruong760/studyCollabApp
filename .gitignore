@@ -1,0 +1,36 @@
+docs/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Java / Spring
+server/target/
+server/build/
+server/.gradle/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/coverage/
+web/playwright-report/
+web/test-results/
+web/next-env.d.ts
+
+# Terraform
+infra/terraform/**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# k6
+load-tests/results/
