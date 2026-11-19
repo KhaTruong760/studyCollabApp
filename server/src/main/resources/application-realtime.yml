@@ -1,0 +1,5 @@
+# WebSocket endpoint: annotation ops, presence, revisions, catch-up.
+# Uses its own port so it can run next to the API locally.
+
+server:
+  port: ${PORT:8081}

@@ -1,0 +1,5 @@
+# SQS consumers: PDF processing, invite emails, log compaction.
+# Serves only Actuator health checks, on its own port so it can run next to the other roles locally.
+
+server:
+  port: ${PORT:8082}

@@ -3,7 +3,7 @@
 A real-time collaborative PDF annotation workspace for student study groups.
 Next.js frontend, Spring Boot backend, deployed on AWS.
 
-Product and architecture plan: [`outputs/Collaborative_Study_App_Plan.md`](outputs/Collaborative_Study_App_Plan.md)
+Product and architecture plan: [`docs/adr/Collaborative_Study_App_Plan.md`](docs/adr/Collaborative_Study_App_Plan.md)
 
 ## Repository layout
 

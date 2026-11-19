@@ -1,0 +1,4 @@
+# REST API: rooms, invites, materials, questions, tasks, notes.
+
+server:
+  port: ${PORT:8080}
