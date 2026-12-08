@@ -33,6 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
  * moves its cursor, or edits an annotation, the handler passes the message on to every other
  * browser viewing the same document.
  *
+**/
 
 @Component
 @Profile("realtime")
