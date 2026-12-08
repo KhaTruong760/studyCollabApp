@@ -1,0 +1,10 @@
+# Keep the Docker build context small: the image installs and builds everything itself.
+node_modules/
+.next/
+coverage/
+e2e/
+.env*
+.DS_Store
+npm-debug.log*
+Dockerfile
+.dockerignore

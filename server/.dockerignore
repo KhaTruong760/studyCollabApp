@@ -1,0 +1,6 @@
+# Keep the Docker build context small: the image builds its own jar.
+target/
+.idea/
+*.iml
+.DS_Store
+HELP.md

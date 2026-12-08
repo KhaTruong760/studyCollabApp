@@ -3,3 +3,8 @@
 
 server:
   port: ${PORT:8081}
+
+app:
+  realtime:
+    # Web pages allowed to open a WebSocket, comma separated. Defaults to the local Next.js dev server.
+    allowed-origins: ${REALTIME_ALLOWED_ORIGINS:http://localhost:3000}
