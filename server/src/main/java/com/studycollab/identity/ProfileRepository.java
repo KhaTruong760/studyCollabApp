@@ -12,4 +12,6 @@ public interface ProfileRepository extends JpaRepository<Profile, UUID> {
 
 	boolean existsByHandle(String handle);
 
+	Optional<Profile> findByHandle(String handle);
+
 }
