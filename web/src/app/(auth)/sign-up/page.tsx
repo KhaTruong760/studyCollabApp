@@ -1,9 +1,15 @@
-// Placeholder page so the route builds. Replace with the real screen.
+import { AuthPageShell } from "@/features/auth/auth-page-shell";
+import { SignUpForm } from "@/features/auth/sign-up-form";
+
 export default function SignUpPage() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-2 p-8">
-      <h1 className="text-2xl font-semibold">Sign up</h1>
-      <p className="text-muted-foreground">The sign-up form will show up here.</p>
-    </main>
+    <AuthPageShell
+      headlineLines={["Big ideas start", "with your people."]}
+      switchPrompt="Already part of the club?"
+      switchLinkText="Sign in"
+      switchLinkHref="/sign-in"
+    >
+      <SignUpForm />
+    </AuthPageShell>
   );
 }

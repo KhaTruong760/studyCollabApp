@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 
 // Runs before every matched request. Placeholder for now: it lets every request through.
-// Later this is where signed-out users get redirected to /sign-in.
+// Signed-out users are redirected to /sign-in by RequireSession in the browser instead,
+// because the session tokens live in localStorage, which this server-side code cannot read.
 export function proxy() {
   return NextResponse.next();
 }

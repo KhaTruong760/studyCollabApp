@@ -14,6 +14,17 @@ WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# NEXT_PUBLIC_* values are copied into the browser code during the build, so they must be set here,
+# not when the container starts. docker-compose.yml passes them in as build args.
+ARG NEXT_PUBLIC_COGNITO_REGION=us-east-1
+ARG NEXT_PUBLIC_COGNITO_CLIENT_ID=
+ARG NEXT_PUBLIC_COGNITO_ENDPOINT=
+ARG NEXT_PUBLIC_API_URL=http://localhost:8080
+ENV NEXT_PUBLIC_COGNITO_REGION=$NEXT_PUBLIC_COGNITO_REGION
+ENV NEXT_PUBLIC_COGNITO_CLIENT_ID=$NEXT_PUBLIC_COGNITO_CLIENT_ID
+ENV NEXT_PUBLIC_COGNITO_ENDPOINT=$NEXT_PUBLIC_COGNITO_ENDPOINT
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build

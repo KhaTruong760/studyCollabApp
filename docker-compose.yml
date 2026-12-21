@@ -62,6 +62,10 @@ services:
     build: ./server
     environment:
       SPRING_PROFILES_ACTIVE: api
+      # Cognito user pool that signs the JWTs. Set these in a .env file next to this one (see .env.example).
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-studycollab}
       DB_USERNAME: ${POSTGRES_USER:-studycollab}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-studycollab}
@@ -134,7 +138,11 @@ services:
       start_period: 20s
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_COGNITO_REGION: ${AWS_REGION:-us-east-1}
+        NEXT_PUBLIC_COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
     image: study-collab-web:dev
     ports:
       - "3000:3000"

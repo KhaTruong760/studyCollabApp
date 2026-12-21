@@ -30,14 +30,14 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
-  # Cognito JWT validation. Left off until the user pool exists (week 2 of the plan).
-  # security:
-  #   oauth2:
-  #     resourceserver:
-  #       jwt:
-  #         issuer-uri: https://cognito-idp.${AWS_REGION}.amazonaws.com/${COGNITO_USER_POOL_ID}
-
 app:
+  auth:
+    # The Cognito user pool that signs our JWTs. Tokens from any other issuer are rejected.
+    # COGNITO_ISSUER_URI overrides the whole URL, e.g. to point at a local Cognito emulator.
+    # Until COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID are set, the app still starts, but every signed-in request gets 401.
+    issuer-uri: ${COGNITO_ISSUER_URI:https://cognito-idp.${AWS_REGION:us-east-1}.amazonaws.com/${COGNITO_USER_POOL_ID:not-configured}}
+    # The app client the web app signs in with. Access tokens for other app clients are rejected.
+    client-id: ${COGNITO_CLIENT_ID:not-configured}
   aws:
     region: ${AWS_REGION:us-east-1}
     # LocalStack in development; leave empty in AWS so the SDK uses the real endpoints.

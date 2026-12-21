@@ -1,5 +1,7 @@
+import { RequireSession } from "@/features/auth/require-session";
+
 // Layout for signed-in pages. Will hold the app header.
-// For now it only renders its children, so the route builds.
+// RequireSession sends signed-out visitors to /sign-in.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <RequireSession>{children}</RequireSession>;
 }
