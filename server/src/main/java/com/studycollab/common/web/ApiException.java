@@ -42,4 +42,9 @@ public class ApiException extends RuntimeException {
 		return new ApiException(HttpStatus.CONFLICT, message);
 	}
 
+	/** 410: this used to work but doesn't any more, for example an expired invite link. */
+	public static ApiException gone(String message) {
+		return new ApiException(HttpStatus.GONE, message);
+	}
+
 }

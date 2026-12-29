@@ -60,7 +60,7 @@ public class RoomController {
 			@AuthenticationPrincipal Jwt accessToken,
 			@PathVariable UUID roomId) {
 		Profile me = currentProfileLookup.requireProfile(accessToken);
-		return roomService.getRoom(roomId, me);
+		return roomService.getRoom(roomId, me.getId());
 	}
 
 	@PatchMapping("/api/rooms/{roomId}")

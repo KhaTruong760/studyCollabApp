@@ -24,6 +24,7 @@ import com.studycollab.rooms.RoomResponses.RoomSummary;
  * Permission rules:
  * - Any member (viewer or above) can see the room and its member list.
  * - Only the owner can rename the room, add members, change roles and remove members.
+ * - When the owner removes someone, the room's invite links stop working, so they can't rejoin with an old one.
  * - Any member except the owner can leave by removing themselves.
  * - Ownership can't be given away yet, so the owner can't be removed or demoted.
  * - A room has at most MAX_MEMBERS_PER_ROOM members, including the owner.
@@ -39,16 +40,19 @@ public class RoomService {
 
 	private final RoomRepository roomRepository;
 	private final RoomMemberRepository roomMemberRepository;
+	private final RoomInviteRepository roomInviteRepository;
 	private final ProfileRepository profileRepository;
 	private final RoomAccessChecker roomAccessChecker;
 
 	public RoomService(
 			RoomRepository roomRepository,
 			RoomMemberRepository roomMemberRepository,
+			RoomInviteRepository roomInviteRepository,
 			ProfileRepository profileRepository,
 			RoomAccessChecker roomAccessChecker) {
 		this.roomRepository = roomRepository;
 		this.roomMemberRepository = roomMemberRepository;
+		this.roomInviteRepository = roomInviteRepository;
 		this.profileRepository = profileRepository;
 		this.roomAccessChecker = roomAccessChecker;
 	}
@@ -82,8 +86,8 @@ public class RoomService {
 	}
 
 	@Transactional(readOnly = true)
-	public RoomDetails getRoom(UUID roomId, Profile me) {
-		RoomMember myMembership = roomAccessChecker.requireRole(roomId, me.getId(), RoomRole.VIEWER);
+	public RoomDetails getRoom(UUID roomId, UUID profileId) {
+		RoomMember myMembership = roomAccessChecker.requireRole(roomId, profileId, RoomRole.VIEWER);
 
 		Room room = findRoom(roomId);
 		return buildRoomDetails(room, myMembership.getRole());
@@ -168,6 +172,11 @@ public class RoomService {
 		}
 
 		roomMemberRepository.delete(membership);
+
+		if (!isLeaving) {
+			// The removed person may still have an invite link, and could use it to come straight back.
+			roomInviteRepository.deleteAllForRoom(roomId);
+		}
 	}
 
 	/**
@@ -175,7 +184,7 @@ public class RoomService {
 	 * it locks the room row, so another request adding a member to the same room waits until this
 	 * transaction ends, and then counts the member we added.
 	 */
-	private void requireSpaceForOneMoreMember(UUID roomId) {
+	void requireSpaceForOneMoreMember(UUID roomId) {
 		Optional<Room> lockedRoom = roomRepository.findWithLockById(roomId);
 		if (lockedRoom.isEmpty()) {
 			throw ApiException.notFound("Room not found");
@@ -249,7 +258,7 @@ public class RoomService {
 	}
 
 	/** There is exactly one owner, set when the room is created, so other members can only be editors or viewers. */
-	private static void requireEditorOrViewer(RoomRole role) {
+	static void requireEditorOrViewer(RoomRole role) {
 		if (role == null) {
 			throw ApiException.badRequest("Choose a role: EDITOR or VIEWER");
 		}
