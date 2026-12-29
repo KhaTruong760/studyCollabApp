@@ -9,12 +9,6 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -25,7 +19,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  *
  * Every request except the health check must carry a Cognito access token in the
  * "Authorization: Bearer ..." header. Spring's OAuth2 Resource Server checks the token's signature
- * against Cognito's published keys, then the validators below check its issuer, expiry and claims.
+ * against Cognito's published keys, then its issuer, expiry and claims (see {@link CognitoJwtDecoderConfig}).
  *
  * There are no server-side sessions and no cookies, so CSRF protection is not needed.
  */
@@ -33,16 +27,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Profile("api")
 public class ApiSecurityConfig {
 
-	private final String issuerUri;
-	private final String clientId;
 	private final String[] allowedOrigins;
 
-	public ApiSecurityConfig(
-			@Value("${app.auth.issuer-uri}") String issuerUri,
-			@Value("${app.auth.client-id}") String clientId,
-			@Value("${app.api.allowed-origins}") String[] allowedOrigins) {
-		this.issuerUri = issuerUri;
-		this.clientId = clientId;
+	public ApiSecurityConfig(@Value("${app.api.allowed-origins}") String[] allowedOrigins) {
 		this.allowedOrigins = allowedOrigins;
 	}
 
@@ -56,26 +43,6 @@ public class ApiSecurityConfig {
 		http.csrf(csrf -> csrf.disable());
 		http.cors(Customizer.withDefaults());
 		return http.build();
-	}
-
-	/**
-	 * Builds the decoder that turns the bearer token into a {@link Jwt}.
-	 *
-	 * We point it straight at the key set URL instead of using Spring's issuer-uri discovery,
-	 * so the app can start without reaching Cognito. The keys are downloaded on the first request.
-	 */
-	@Bean
-	public JwtDecoder jwtDecoder() {
-		String jwkSetUri = issuerUri + "/.well-known/jwks.json";
-		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
-
-		// Checks the expiry time and that the token came from our user pool.
-		OAuth2TokenValidator<Jwt> issuerAndExpiryValidator = JwtValidators.createDefaultWithIssuer(issuerUri);
-		// Checks that it is an access token for our app client.
-		OAuth2TokenValidator<Jwt> cognitoValidator = new CognitoAccessTokenValidator(clientId);
-
-		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(issuerAndExpiryValidator, cognitoValidator));
-		return decoder;
 	}
 
 	/** Lets the Next.js app, which runs on a different origin, call the API from the browser. */

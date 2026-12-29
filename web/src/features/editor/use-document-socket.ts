@@ -2,36 +2,55 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
+import { getAccessToken } from "@/lib/auth/session";
 import type { ClientMessage, ServerMessage } from "@/lib/realtime/messages";
-import { openDocumentSocket, type DocumentSocket } from "@/lib/realtime/socket";
+import { openDocumentSocket, type ConnectionStatus, type DocumentSocket } from "@/lib/realtime/socket";
 import { useAnnotationStore } from "@/stores/annotation-store";
 import { useConnectionStore } from "@/stores/connection-store";
 import { usePresenceStore } from "@/stores/presence-store";
 
 // Connects to the realtime server while a document is open, and copies every incoming
 // message into the stores. Returns a function for sending messages.
-export function useDocumentSocket(documentId: string): (message: ClientMessage) => void {
+export function useDocumentSocket(roomId: string, documentId: string): (message: ClientMessage) => void {
   const socketRef = useRef<DocumentSocket | null>(null);
 
   useEffect(() => {
-    const socket = openDocumentSocket({
-      documentId: documentId,
-      displayName: makeGuestName(),
-      onMessage: handleServerMessage,
-      onStatusChange: (status) => {
-        useConnectionStore.getState().setStatus(status);
-      },
-    });
-    socketRef.current = socket;
+    // Getting the token can take a moment, and the user may leave the document before it is ready.
+    let hasLeft = false;
+
+    async function connect() {
+      useConnectionStore.getState().setStatus("connecting");
+      const accessToken = await getAccessToken();
+      if (hasLeft) {
+        return;
+      }
+      if (accessToken === null) {
+        useConnectionStore.getState().setStatus("disconnected");
+        return;
+      }
+
+      socketRef.current = openDocumentSocket({
+        roomId: roomId,
+        documentId: documentId,
+        accessToken: accessToken,
+        onMessage: handleServerMessage,
+        onStatusChange: handleStatusChange,
+      });
+    }
+
+    void connect();
 
     // Runs when the user leaves the document: disconnect and forget this document's data.
     return () => {
-      socket.close();
-      socketRef.current = null;
+      hasLeft = true;
+      if (socketRef.current !== null) {
+        socketRef.current.close();
+        socketRef.current = null;
+      }
       usePresenceStore.getState().reset();
       useAnnotationStore.getState().replaceAll([]);
     };
-  }, [documentId]);
+  }, [roomId, documentId]);
 
   const send = useCallback((message: ClientMessage) => {
     if (socketRef.current === null) {
@@ -43,10 +62,14 @@ export function useDocumentSocket(documentId: string): (message: ClientMessage) 
   return send;
 }
 
-// Until accounts exist (week 3), each browser tab gets a made-up name like "Guest 4821".
-function makeGuestName(): string {
-  const randomNumber = Math.floor(1000 + Math.random() * 9000);
-  return `Guest ${randomNumber}`;
+function handleStatusChange(status: ConnectionStatus) {
+  useConnectionStore.getState().setStatus(status);
+
+  if (status === "no_access") {
+    // We are not in this room (any more), so stop showing who is here and what they drew.
+    usePresenceStore.getState().reset();
+    useAnnotationStore.getState().replaceAll([]);
+  }
 }
 
 // Applies one message from the server to the stores. The UI re-renders from the stores.
@@ -56,7 +79,7 @@ function handleServerMessage(message: ServerMessage) {
 
   switch (message.type) {
     case "welcome":
-      presence.setWelcome(message.you, message.participants);
+      presence.setWelcome(message.you, message.role, message.participants);
       annotationStore.replaceAll(message.annotations);
       break;
 
@@ -86,6 +109,10 @@ function handleServerMessage(message: ServerMessage) {
 
     case "annotation_deleted":
       annotationStore.removeAnnotation(message.annotationId);
+      break;
+
+    case "role_changed":
+      presence.setMyRole(message.role);
       break;
 
     case "error":

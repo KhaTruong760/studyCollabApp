@@ -4,14 +4,18 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -19,6 +23,12 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
+
+import com.studycollab.common.web.ApiException;
+import com.studycollab.identity.CurrentProfileLookup;
+import com.studycollab.identity.Profile;
+import com.studycollab.rooms.RoomAccessChecker;
+import com.studycollab.rooms.RoomRole;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -33,18 +43,28 @@ import tools.jackson.databind.node.ObjectNode;
  * moves its cursor, or edits an annotation, the handler passes the message on to every other
  * browser viewing the same document.
  *
-**/
+ * Access rules:
+ * - The handshake needs a valid access token (see RealtimeSecurityConfig).
+ * - Only members of the room can connect.
+ * - Every edit checks that the sender is still an editor or the owner. Viewers can only watch.
+ * - When someone is removed from the room, their sockets are closed.
+ */
 
 @Component
-@Profile("realtime")
+// Written out in full because our Profile entity has the same name as Spring's @Profile annotation.
+@org.springframework.context.annotation.Profile("realtime")
 public class AnnotationSocketHandler extends TextWebSocketHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(AnnotationSocketHandler.class);
 
 	/** Key used to remember, on each session, which document it belongs to. */
-	private static final String DOCUMENT_ID_ATTRIBUTE = "documentId";
+	private static final String CHANNEL_KEY_ATTRIBUTE = "channelKey";
 
-	private static final int MAX_DISPLAY_NAME_LENGTH = 40;
+	/** Key used to remember, on each session, whose connection it is. */
+	private static final String PROFILE_ID_ATTRIBUTE = "profileId";
+
+	/** The web app recognises the code of this status (1008) and shows "no access" instead of "offline". */
+	private static final CloseStatus NOT_A_MEMBER = CloseStatus.POLICY_VIOLATION.withReason("You are not a member of this room");
 
 	/** A slow client may take this long to receive one message before we disconnect it. */
 	private static final int SEND_TIME_LIMIT_MILLISECONDS = 5_000;
@@ -53,67 +73,115 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 	private static final int SEND_BUFFER_LIMIT_BYTES = 512 * 1024;
 
 	private final JsonMapper jsonMapper;
+	private final CurrentProfileLookup currentProfileLookup;
+	private final RoomAccessChecker roomAccessChecker;
 
 	/**
 	 * One channel per document, created when the first person opens it.
 	 * Channels are never removed, so annotations stay in memory after everyone leaves.
 	 */
-	private final Map<String, DocumentChannel> channelsByDocumentId = new ConcurrentHashMap<>();
+	private final Map<ChannelKey, DocumentChannel> channelsByKey = new ConcurrentHashMap<>();
 
-	public AnnotationSocketHandler(JsonMapper jsonMapper) {
+	public AnnotationSocketHandler(
+			JsonMapper jsonMapper,
+			CurrentProfileLookup currentProfileLookup,
+			RoomAccessChecker roomAccessChecker) {
 		this.jsonMapper = jsonMapper;
+		this.currentProfileLookup = currentProfileLookup;
+		this.roomAccessChecker = roomAccessChecker;
+	}
+
+	/**
+	 * Identifies one document in one room. The room is part of the key because membership is checked per room:
+	 * naming a room you belong to must not give access to a document in another room.
+	 */
+	private record ChannelKey(UUID roomId, String documentId) {
 	}
 
 	// ---- Connection lifecycle ----
 
 	@Override
 	public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+		UUID roomId = readRoomId(session);
 		String documentId = readQueryParameter(session, "documentId");
-		if (documentId == null || documentId.isBlank()) {
-			session.close(CloseStatus.POLICY_VIOLATION.withReason("documentId is required"));
+		if (roomId == null || documentId == null || documentId.isBlank()) {
+			session.close(CloseStatus.POLICY_VIOLATION.withReason("roomId and documentId are required"));
 			return;
 		}
 
-		String displayName = cleanDisplayName(readQueryParameter(session, "name"));
+		Profile profile;
+		try {
+			profile = currentProfileLookup.requireProfile(readAccessToken(session));
+		} catch (ApiException exception) {
+			session.close(CloseStatus.POLICY_VIOLATION.withReason("Create your profile first"));
+			return;
+		}
+
+		// Checked before anything is created, so strangers can't fill our memory with empty channels.
+		if (roomAccessChecker.findRole(roomId, profile.getId()).isEmpty()) {
+			session.close(NOT_A_MEMBER);
+			return;
+		}
 
 		// Two threads may broadcast to the same browser at the same moment, but a plain
 		// WebSocketSession does not allow concurrent sends. The decorator queues them up safely.
 		WebSocketSession safeSession = new ConcurrentWebSocketSessionDecorator(
 				session, SEND_TIME_LIMIT_MILLISECONDS, SEND_BUFFER_LIMIT_BYTES);
-		safeSession.getAttributes().put(DOCUMENT_ID_ATTRIBUTE, documentId);
+		ChannelKey channelKey = new ChannelKey(roomId, documentId);
+		safeSession.getAttributes().put(CHANNEL_KEY_ATTRIBUTE, channelKey);
+		safeSession.getAttributes().put(PROFILE_ID_ATTRIBUTE, profile.getId());
 
-		DocumentChannel channel = channelsByDocumentId.computeIfAbsent(documentId, id -> new DocumentChannel());
+		DocumentChannel channel = channelsByKey.computeIfAbsent(channelKey, key -> new DocumentChannel());
 
+		boolean wasRemovedWhileJoining = false;
 		// See handleTextMessage for why we hold the channel's lock here.
 		synchronized (channel) {
 			String userId = UUID.randomUUID().toString();
-			Participant participant = new Participant(userId, displayName, channel.pickNextCursorColor());
+			Participant participant = new Participant(userId, profile.getDisplayName(), channel.pickNextCursorColor());
 			channel.addConnection(safeSession, participant);
 
-			// Tell everyone else that someone joined.
-			ObjectNode joinedMessage = jsonMapper.createObjectNode();
-			joinedMessage.put("type", "participant_joined");
-			joinedMessage.set("participant", jsonMapper.valueToTree(participant));
-			sendToOthers(channel, safeSession, joinedMessage);
-
-			// Tell the new browser who it is, who else is here, and what has been drawn so far.
-			//
-			// This must come AFTER "participant_joined". If the new browser has already hung up,
-			// this send fails and the server calls afterConnectionClosed straight away, on this same
-			// thread, which tells everyone "participant_left". Sending "joined" first guarantees
-			// the others see "joined" before "left", and do not keep showing someone who is gone.
-			ObjectNode welcomeMessage = jsonMapper.createObjectNode();
-			welcomeMessage.put("type", "welcome");
-			welcomeMessage.set("you", jsonMapper.valueToTree(participant));
-			welcomeMessage.set("participants", jsonMapper.valueToTree(channel.getParticipants()));
-			ArrayNode annotationList = welcomeMessage.putArray("annotations");
-			for (ObjectNode annotation : channel.getAnnotations()) {
-				annotationList.add(annotation);
+			// Read the role again now that this connection is in the channel. If the person was removed
+			// before this point, we see it here. If they are removed after it, handleMembershipChanged
+			// finds this connection and closes it. Either way, nobody slips through.
+			Optional<RoomRole> role = roomAccessChecker.findRole(roomId, profile.getId());
+			if (role.isEmpty()) {
+				channel.removeConnection(safeSession);
+				wasRemovedWhileJoining = true;
+			} else {
+				announceNewParticipant(channel, safeSession, participant, role.get());
 			}
-			sendMessage(safeSession, welcomeMessage);
 		}
 
-		log.info("{} joined document {}", displayName, documentId);
+		if (wasRemovedWhileJoining) {
+			safeSession.close(NOT_A_MEMBER);
+			return;
+		}
+		log.info("{} joined document {} in room {}", profile.getHandle(), documentId, roomId);
+	}
+
+	private void announceNewParticipant(DocumentChannel channel, WebSocketSession session, Participant participant, RoomRole role) {
+		// Tell everyone else that someone joined.
+		ObjectNode joinedMessage = jsonMapper.createObjectNode();
+		joinedMessage.put("type", "participant_joined");
+		joinedMessage.set("participant", jsonMapper.valueToTree(participant));
+		sendToOthers(channel, session, joinedMessage);
+
+		// Tell the new browser who it is, what it may do, who else is here, and what has been drawn so far.
+		//
+		// This must come AFTER "participant_joined". If the new browser has already hung up,
+		// this send fails and the server calls afterConnectionClosed straight away, on this same
+		// thread, which tells everyone "participant_left". Sending "joined" first guarantees
+		// the others see "joined" before "left", and do not keep showing someone who is gone.
+		ObjectNode welcomeMessage = jsonMapper.createObjectNode();
+		welcomeMessage.put("type", "welcome");
+		welcomeMessage.set("you", jsonMapper.valueToTree(participant));
+		welcomeMessage.put("role", role.name());
+		welcomeMessage.set("participants", jsonMapper.valueToTree(channel.getParticipants()));
+		ArrayNode annotationList = welcomeMessage.putArray("annotations");
+		for (ObjectNode annotation : channel.getAnnotations()) {
+			annotationList.add(annotation);
+		}
+		sendMessage(session, welcomeMessage);
 	}
 
 	@Override
@@ -137,7 +205,50 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 			sendToOthers(channel, session, leftMessage);
 		}
 
-		log.info("{} left document {}", participant.name(), session.getAttributes().get(DOCUMENT_ID_ATTRIBUTE));
+		log.info("{} left {}", participant.name(), session.getAttributes().get(CHANNEL_KEY_ATTRIBUTE));
+	}
+
+	// ---- Membership changes ----
+
+	/**
+	 * Called when someone was removed from a room, left it, or got a different role. Closes their
+	 * sockets if they are no longer a member, and otherwise tells their browser the current role.
+	 *
+	 * Synchronized so two quick changes are handled one after the other, and the last role sent is the newest.
+	 */
+	public synchronized void handleMembershipChanged(UUID roomId, UUID profileId) {
+		List<WebSocketSession> theirSessions = findSessions(roomId, profileId);
+		if (theirSessions.isEmpty()) {
+			return;
+		}
+
+		Optional<RoomRole> role = roomAccessChecker.findRole(roomId, profileId);
+		for (WebSocketSession session : theirSessions) {
+			if (role.isEmpty()) {
+				closeSession(session, NOT_A_MEMBER);
+			} else {
+				ObjectNode roleChangedMessage = jsonMapper.createObjectNode();
+				roleChangedMessage.put("type", "role_changed");
+				roleChangedMessage.put("role", role.get().name());
+				sendMessage(session, roleChangedMessage);
+			}
+		}
+	}
+
+	/** Every connection this person has to any document in the room. */
+	private List<WebSocketSession> findSessions(UUID roomId, UUID profileId) {
+		List<WebSocketSession> theirSessions = new ArrayList<>();
+		for (Map.Entry<ChannelKey, DocumentChannel> entry : channelsByKey.entrySet()) {
+			if (!entry.getKey().roomId().equals(roomId)) {
+				continue;
+			}
+			for (WebSocketSession session : entry.getValue().getSessions()) {
+				if (profileId.equals(session.getAttributes().get(PROFILE_ID_ATTRIBUTE))) {
+					theirSessions.add(session);
+				}
+			}
+		}
+		return theirSessions;
 	}
 
 	// ---- Incoming messages ----
@@ -173,6 +284,10 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 			return;
 		}
 
+		if (isEdit(messageType) && !checkMayEdit(session)) {
+			return;
+		}
+
 		// Events for one document (joins, leaves and messages) are handled one at a time while
 		// holding the channel's lock. That way every browser receives them in the same order.
 		// Without it, a "participant_left" could overtake a newcomer's "welcome" message, and the
@@ -186,6 +301,35 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 				case "delete_annotation" -> handleDeleteAnnotation(channel, session, sender, incoming);
 				default -> sendError(session, "Unknown message type: " + messageType);
 			}
+		}
+	}
+
+	private static boolean isEdit(String messageType) {
+		return messageType.equals("create_annotation")
+				|| messageType.equals("update_annotation")
+				|| messageType.equals("delete_annotation");
+	}
+
+	/**
+	 * Reads the sender's role from the database, so a change of role counts from the very next edit.
+	 * Returns false, after telling the sender why, if they may not edit.
+	 *
+	 * Cursor messages skip this check: every member may send them, and they arrive up to 20 times a second.
+	 */
+	private boolean checkMayEdit(WebSocketSession session) {
+		ChannelKey channelKey = (ChannelKey) session.getAttributes().get(CHANNEL_KEY_ATTRIBUTE);
+		UUID profileId = (UUID) session.getAttributes().get(PROFILE_ID_ATTRIBUTE);
+		try {
+			roomAccessChecker.requireRole(channelKey.roomId(), profileId, RoomRole.EDITOR);
+			return true;
+		} catch (ApiException exception) {
+			if (exception.getStatus() == HttpStatus.NOT_FOUND) {
+				// No longer a member at all.
+				closeSession(session, NOT_A_MEMBER);
+			} else {
+				sendError(session, exception.getMessage());
+			}
+			return false;
 		}
 	}
 
@@ -309,14 +453,23 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 		}
 	}
 
+	private void closeSession(WebSocketSession session, CloseStatus status) {
+		try {
+			session.close(status);
+		} catch (IOException exception) {
+			// The browser has gone away. afterConnectionClosed will clean up.
+			log.debug("Could not close session {}", session.getId(), exception);
+		}
+	}
+
 	// ---- Small helpers ----
 
 	private DocumentChannel findChannel(WebSocketSession session) {
-		Object documentId = session.getAttributes().get(DOCUMENT_ID_ATTRIBUTE);
-		if (documentId == null) {
+		ChannelKey channelKey = (ChannelKey) session.getAttributes().get(CHANNEL_KEY_ATTRIBUTE);
+		if (channelKey == null) {
 			return null;
 		}
-		return channelsByDocumentId.get(documentId.toString());
+		return channelsByKey.get(channelKey);
 	}
 
 	/** Reads one value from the connection URL, such as "abc" from ws://host/ws?documentId=abc. */
@@ -333,15 +486,23 @@ public class AnnotationSocketHandler extends TextWebSocketHandler {
 		return URLDecoder.decode(encodedValue, StandardCharsets.UTF_8);
 	}
 
-	private String cleanDisplayName(String requestedName) {
-		if (requestedName == null || requestedName.isBlank()) {
-			return "Guest";
+	/** Returns the room ID from the connection URL, or null if it is missing or not a UUID. */
+	private UUID readRoomId(WebSocketSession session) {
+		String roomIdText = readQueryParameter(session, "roomId");
+		if (roomIdText == null) {
+			return null;
 		}
-		String trimmedName = requestedName.trim();
-		if (trimmedName.length() > MAX_DISPLAY_NAME_LENGTH) {
-			return trimmedName.substring(0, MAX_DISPLAY_NAME_LENGTH);
+		try {
+			return UUID.fromString(roomIdText);
+		} catch (IllegalArgumentException exception) {
+			return null;
 		}
-		return trimmedName;
+	}
+
+	/** The token that Spring Security already checked during the handshake (see RealtimeSecurityConfig). */
+	private Jwt readAccessToken(WebSocketSession session) {
+		JwtAuthenticationToken authentication = (JwtAuthenticationToken) session.getPrincipal();
+		return authentication.getToken();
 	}
 
 	/** Returns the text value of a field, or null if the field is missing, empty or not text. */

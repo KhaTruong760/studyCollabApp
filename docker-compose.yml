@@ -91,6 +91,10 @@ services:
     build: ./server
     environment:
       SPRING_PROFILES_ACTIVE: realtime
+      # The same user pool as server-api: the WebSocket handshake checks the same access tokens.
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:-}
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-studycollab}
       DB_USERNAME: ${POSTGRES_USER:-studycollab}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-studycollab}

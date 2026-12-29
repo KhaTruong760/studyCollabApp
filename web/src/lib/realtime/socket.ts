@@ -12,11 +12,18 @@ import {
 
 const DEFAULT_REALTIME_URL = "ws://localhost:8081/ws";
 
-export type ConnectionStatus = "connecting" | "connected" | "disconnected";
+// The subprotocol both sides agree on. Must match WebSocketTokenResolver.java on the server.
+const SUBPROTOCOL = "studycollab";
+
+// The server closes the socket with this code when we are not (or no longer) a member of the room.
+const NO_ACCESS_CLOSE_CODE = 1008;
+
+export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "no_access";
 
 type OpenDocumentSocketOptions = {
+  roomId: string;
   documentId: string;
-  displayName: string;
+  accessToken: string;
   onMessage: (message: ServerMessage) => void;
   onStatusChange: (status: ConnectionStatus) => void;
 };
@@ -26,18 +33,24 @@ export type DocumentSocket = {
   close: () => void;
 };
 
-export function buildRealtimeUrl(documentId: string, displayName: string): string {
+export function buildRealtimeUrl(roomId: string, documentId: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_REALTIME_URL ?? DEFAULT_REALTIME_URL;
   const queryParameters = new URLSearchParams({
+    roomId: roomId,
     documentId: documentId,
-    name: displayName,
   });
   return `${baseUrl}?${queryParameters.toString()}`;
 }
 
+// Browsers can't add an Authorization header to a WebSocket, so the access token travels
+// as an extra subprotocol. It is not in the URL, because URLs end up in server logs.
+export function buildSubprotocols(accessToken: string): string[] {
+  return [SUBPROTOCOL, `bearer.${accessToken}`];
+}
+
 export function openDocumentSocket(options: OpenDocumentSocketOptions): DocumentSocket {
-  const url = buildRealtimeUrl(options.documentId, options.displayName);
-  const webSocket = new WebSocket(url);
+  const url = buildRealtimeUrl(options.roomId, options.documentId);
+  const webSocket = new WebSocket(url, buildSubprotocols(options.accessToken));
   options.onStatusChange("connecting");
 
   // Set when we close the socket on purpose (for example when leaving the page). After that,
@@ -52,8 +65,12 @@ export function openDocumentSocket(options: OpenDocumentSocketOptions): Document
     options.onStatusChange("connected");
   });
 
-  webSocket.addEventListener("close", () => {
+  webSocket.addEventListener("close", (event: CloseEvent) => {
     if (wasClosedOnPurpose) {
+      return;
+    }
+    if (event.code === NO_ACCESS_CLOSE_CODE) {
+      options.onStatusChange("no_access");
       return;
     }
     options.onStatusChange("disconnected");

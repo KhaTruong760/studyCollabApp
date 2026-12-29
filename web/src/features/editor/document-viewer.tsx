@@ -10,12 +10,14 @@ import { PdfPage } from "@/features/annotations/pdf-page";
 import type { Annotation, Point } from "@/lib/realtime/messages";
 import { useAnnotationStore } from "@/stores/annotation-store";
 import { useConnectionStore } from "@/stores/connection-store";
+import { usePresenceStore } from "@/stores/presence-store";
 
 import { EditorToolbar } from "./editor-toolbar";
 import { PageNavigation } from "./page-navigation";
 import { ParticipantList } from "./participant-list";
 import { useDocumentSocket } from "./use-document-socket";
 import { usePdfDocument, usePdfPage } from "./use-pdf-document";
+import { ViewOnlyBadge } from "./view-only-badge";
 import { ZoomControls } from "./zoom-controls";
 
 // Page width in CSS pixels at 100% zoom.
@@ -26,21 +28,26 @@ const PAGE_WIDTH_AT_FULL_ZOOM = 800;
 const CURSOR_SEND_INTERVAL_MILLISECONDS = 50;
 
 type DocumentViewerProps = {
+  roomId: string;
   documentId: string;
   pdfUrl: string;
 };
 
 // The centre of the room: toolbar, the PDF page with its annotation layer and live cursors,
 // and the connection status.
-export function DocumentViewer({ documentId, pdfUrl }: DocumentViewerProps) {
+export function DocumentViewer({ roomId, documentId, pdfUrl }: DocumentViewerProps) {
   const { pdfDocument, errorMessage } = usePdfDocument(pdfUrl);
   const [pageNumber, setPageNumber] = useState(1);
   const [zoom, setZoom] = useState(1);
   const pdfPage = usePdfPage(pdfDocument, pageNumber);
 
-  const sendMessage = useDocumentSocket(documentId);
+  const sendMessage = useDocumentSocket(roomId, documentId);
   const connectionStatus = useConnectionStore((state) => state.status);
   const addAnnotation = useAnnotationStore((state) => state.addAnnotation);
+  const myRole = usePresenceStore((state) => state.myRole);
+  // False until the server has told us our role. The server checks the role on every edit too;
+  // this only stops people drawing lines that would be rejected.
+  const canEdit = myRole === "EDITOR" || myRole === "OWNER";
   const lastCursorSentAt = useRef(0);
 
   function handleAnnotationCreated(annotation: Annotation) {
@@ -78,7 +85,7 @@ export function DocumentViewer({ documentId, pdfUrl }: DocumentViewerProps) {
   return (
     <div className="flex h-screen flex-col">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b px-4 py-2">
-        <EditorToolbar />
+        {myRole === "VIEWER" ? <ViewOnlyBadge /> : <EditorToolbar />}
         <div className="flex items-center gap-4">
           <PageNavigation pageNumber={pageNumber} pageCount={pageCount} onPageChange={setPageNumber} />
           <ZoomControls zoom={zoom} onZoomChange={setZoom} />
@@ -97,6 +104,7 @@ export function DocumentViewer({ documentId, pdfUrl }: DocumentViewerProps) {
           <PageWithAnnotations
             pdfPage={pdfPage}
             zoom={zoom}
+            canEdit={canEdit}
             onAnnotationCreated={handleAnnotationCreated}
             onCursorMove={handleCursorMove}
             onCursorLeave={handleCursorLeave}
@@ -112,6 +120,7 @@ export function DocumentViewer({ documentId, pdfUrl }: DocumentViewerProps) {
 type PageWithAnnotationsProps = {
   pdfPage: PDFPageProxy;
   zoom: number;
+  canEdit: boolean;
   onAnnotationCreated: (annotation: Annotation) => void;
   onCursorMove: (point: Point) => void;
   onCursorLeave: () => void;
@@ -119,7 +128,14 @@ type PageWithAnnotationsProps = {
 
 // Stacks three layers of exactly the same size on top of each other:
 // 1. the PDF page (canvas), 2. the annotations (SVG), 3. other people's cursors.
-function PageWithAnnotations({ pdfPage, zoom, onAnnotationCreated, onCursorMove, onCursorLeave }: PageWithAnnotationsProps) {
+function PageWithAnnotations({
+  pdfPage,
+  zoom,
+  canEdit,
+  onAnnotationCreated,
+  onCursorMove,
+  onCursorLeave,
+}: PageWithAnnotationsProps) {
   // Keep the page's real shape: work out the height from the width.
   const naturalSize = pdfPage.getViewport({ scale: 1 });
   const pageWidth = PAGE_WIDTH_AT_FULL_ZOOM * zoom;
@@ -132,6 +148,7 @@ function PageWithAnnotations({ pdfPage, zoom, onAnnotationCreated, onCursorMove,
         pageNumber={pdfPage.pageNumber}
         width={pageWidth}
         height={pageHeight}
+        canEdit={canEdit}
         onAnnotationCreated={onAnnotationCreated}
         onCursorMove={onCursorMove}
         onCursorLeave={onCursorLeave}

@@ -44,4 +44,5 @@ How it fits together:
 - The browser calls Cognito directly to sign up, confirm the email code and sign in (`web/src/lib/auth/cognito.ts`), then keeps the tokens in localStorage (`web/src/lib/auth/session.ts`).
 - Every API call sends the access token as `Authorization: Bearer ...` (`web/src/lib/api/client.ts`).
 - The Spring API checks the token's signature against Cognito's public keys, plus its issuer, expiry, `token_use` and `client_id` (`server/src/main/java/com/studycollab/common/security/`).
+- The WebSocket handshake checks the same access token, sent as a subprotocol because browsers can't add headers to a WebSocket (`server/src/main/java/com/studycollab/realtime/WebSocketTokenResolver.java`).
 - `GET /api/me` returns the signed-in user's ID. Without a valid token, every endpoint except `/actuator/health` answers 401.

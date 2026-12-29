@@ -22,6 +22,15 @@ public class RoomAccessChecker {
 		this.roomMemberRepository = roomMemberRepository;
 	}
 
+	/** The person's role in the room, or empty if they are not a member. */
+	public Optional<RoomRole> findRole(UUID roomId, UUID profileId) {
+		Optional<RoomMember> membership = roomMemberRepository.findByRoomIdAndProfileId(roomId, profileId);
+		if (membership.isEmpty()) {
+			return Optional.empty();
+		}
+		return Optional.of(membership.get().getRole());
+	}
+
 	/**
 	 * Returns the person's membership if they have at least the given role in the room.
 	 *

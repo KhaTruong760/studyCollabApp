@@ -10,12 +10,14 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
   connecting: "Connecting…",
   connected: "Connected",
   disconnected: "Offline. Reload the page to reconnect",
+  no_access: "You don't have access to this room",
 };
 
 const STATUS_DOT_COLORS: Record<ConnectionStatus, string> = {
   connecting: "bg-amber-500",
   connected: "bg-green-500",
   disconnected: "bg-red-500",
+  no_access: "bg-red-500",
 };
 
 // The thin bar at the bottom of the room that shows whether we are connected.

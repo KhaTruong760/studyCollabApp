@@ -29,7 +29,7 @@ public class CognitoIdTokenReader {
 	public CognitoIdTokenReader(
 			@Value("${app.auth.issuer-uri}") String issuerUri,
 			@Value("${app.auth.client-id}") String clientId) {
-		// Same key set as the access tokens in ApiSecurityConfig: both are signed by our user pool.
+		// Same key set as the access tokens in CognitoJwtDecoderConfig: both are signed by our user pool.
 		String jwkSetUri = issuerUri + "/.well-known/jwks.json";
 		this.decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
 

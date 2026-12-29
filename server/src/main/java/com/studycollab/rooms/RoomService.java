@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,18 +44,21 @@ public class RoomService {
 	private final RoomInviteRepository roomInviteRepository;
 	private final ProfileRepository profileRepository;
 	private final RoomAccessChecker roomAccessChecker;
+	private final ApplicationEventPublisher eventPublisher;
 
 	public RoomService(
 			RoomRepository roomRepository,
 			RoomMemberRepository roomMemberRepository,
 			RoomInviteRepository roomInviteRepository,
 			ProfileRepository profileRepository,
-			RoomAccessChecker roomAccessChecker) {
+			RoomAccessChecker roomAccessChecker,
+			ApplicationEventPublisher eventPublisher) {
 		this.roomRepository = roomRepository;
 		this.roomMemberRepository = roomMemberRepository;
 		this.roomInviteRepository = roomInviteRepository;
 		this.profileRepository = profileRepository;
 		this.roomAccessChecker = roomAccessChecker;
+		this.eventPublisher = eventPublisher;
 	}
 
 	/** Creates a room with the creator as its owner. Both rows are saved together or not at all. */
@@ -148,6 +152,9 @@ public class RoomService {
 		}
 		membership.changeRole(newRole);
 
+		// Handled by RoomMembershipPublisher once this transaction commits.
+		eventPublisher.publishEvent(new RoomMembershipChangedEvent(roomId, memberProfileId));
+
 		Profile profile = findProfile(memberProfileId);
 		return new MemberDetails(profile.getId(), profile.getHandle(), profile.getDisplayName(), newRole);
 	}
@@ -177,6 +184,9 @@ public class RoomService {
 			// The removed person may still have an invite link, and could use it to come straight back.
 			roomInviteRepository.deleteAllForRoom(roomId);
 		}
+
+		// Makes the realtime service close their open sockets. Handled by RoomMembershipPublisher once this transaction commits.
+		eventPublisher.publishEvent(new RoomMembershipChangedEvent(roomId, memberProfileId));
 	}
 
 	/**

@@ -83,11 +83,18 @@ describe("serverMessageSchema", () => {
     const result = serverMessageSchema.safeParse({
       type: "welcome",
       you: you,
+      role: "EDITOR",
       participants: [you],
       annotations: [validStroke],
     });
 
     expect(result.success).toBe(true);
+  });
+
+  it("rejects a role_changed message with an unknown role", () => {
+    const result = serverMessageSchema.safeParse({ type: "role_changed", role: "ADMIN" });
+
+    expect(result.success).toBe(false);
   });
 
   it("accepts a cursor_moved message", () => {

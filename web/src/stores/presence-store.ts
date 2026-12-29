@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { Participant } from "@/lib/realtime/messages";
+import type { Participant, RoomRole } from "@/lib/realtime/messages";
 
 // Who is looking at the document right now, and where their cursors are.
 // This is temporary "presence" data: it is never saved, only passed between browsers.
@@ -14,12 +14,15 @@ export type CursorPosition = {
 type PresenceState = {
   // The participant this browser is connected as. Null until the server says hello.
   me: Participant | null;
+  // What I may do in this room. Null until the server says hello.
+  myRole: RoomRole | null;
   // Everyone connected, including me, keyed by user ID.
   participants: Record<string, Participant>;
   // The last known cursor of each other participant, keyed by user ID.
   cursors: Record<string, CursorPosition>;
 
-  setWelcome: (me: Participant, participants: Participant[]) => void;
+  setWelcome: (me: Participant, myRole: RoomRole, participants: Participant[]) => void;
+  setMyRole: (myRole: RoomRole) => void;
   addParticipant: (participant: Participant) => void;
   removeParticipant: (userId: string) => void;
   moveCursor: (userId: string, position: CursorPosition) => void;
@@ -29,15 +32,20 @@ type PresenceState = {
 
 export const usePresenceStore = create<PresenceState>()((set) => ({
   me: null,
+  myRole: null,
   participants: {},
   cursors: {},
 
-  setWelcome: (me, participants) => {
+  setWelcome: (me, myRole, participants) => {
     const participantsById: Record<string, Participant> = {};
     for (const participant of participants) {
       participantsById[participant.userId] = participant;
     }
-    set({ me: me, participants: participantsById, cursors: {} });
+    set({ me: me, myRole: myRole, participants: participantsById, cursors: {} });
+  },
+
+  setMyRole: (myRole) => {
+    set({ myRole: myRole });
   },
 
   addParticipant: (participant) => {
@@ -71,6 +79,6 @@ export const usePresenceStore = create<PresenceState>()((set) => ({
   },
 
   reset: () => {
-    set({ me: null, participants: {}, cursors: {} });
+    set({ me: null, myRole: null, participants: {}, cursors: {} });
   },
 }));

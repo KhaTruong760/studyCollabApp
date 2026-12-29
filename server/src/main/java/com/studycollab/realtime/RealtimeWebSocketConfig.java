@@ -8,12 +8,14 @@ import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
+import org.springframework.web.socket.server.support.DefaultHandshakeHandler;
 
 /**
  * Turns on the WebSocket endpoint, but only when the app runs with the "realtime" profile.
  * The API and worker profiles never open a WebSocket.
  *
- * Browsers connect to: ws://host:8081/ws?documentId=...&name=...
+ * Browsers connect to: ws://host:8081/ws?roomId=...&documentId=...
+ * and send their access token as described in {@link WebSocketTokenResolver}.
  */
 @Configuration
 @EnableWebSocket
@@ -35,8 +37,13 @@ public class RealtimeWebSocketConfig implements WebSocketConfigurer {
 
 	@Override
 	public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+		DefaultHandshakeHandler handshakeHandler = new DefaultHandshakeHandler();
+		handshakeHandler.setSupportedProtocols(WebSocketTokenResolver.SUBPROTOCOL);
+
 		// Only pages served from these origins (the Next.js app) may open a socket.
-		registry.addHandler(annotationSocketHandler, "/ws").setAllowedOrigins(allowedOrigins);
+		registry.addHandler(annotationSocketHandler, "/ws")
+				.setHandshakeHandler(handshakeHandler)
+				.setAllowedOrigins(allowedOrigins);
 	}
 
 	/** Raises the default 8 KB message size limit so long strokes fit in one message. */

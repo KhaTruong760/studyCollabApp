@@ -74,6 +74,11 @@ public class DocumentChannel {
 		return new ArrayList<>(participantsBySessionId.values());
 	}
 
+	/** Every open connection. */
+	public synchronized List<WebSocketSession> getSessions() {
+		return new ArrayList<>(sessionsById.values());
+	}
+
 	/** Every open connection except the given one. */
 	public synchronized List<WebSocketSession> getSessionsExcept(WebSocketSession excludedSession) {
 		List<WebSocketSession> otherSessions = new ArrayList<>();

@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildRealtimeUrl, parseServerMessage } from "@/lib/realtime/socket";
+import { buildRealtimeUrl, buildSubprotocols, parseServerMessage } from "@/lib/realtime/socket";
 
 describe("buildRealtimeUrl", () => {
-  it("puts the document ID and an encoded name in the query string", () => {
-    const url = buildRealtimeUrl("doc-1", "Guest & Co");
+  it("puts the room ID and the encoded document ID in the query string", () => {
+    const url = buildRealtimeUrl("room-1", "doc & 1");
 
-    expect(url).toBe("ws://localhost:8081/ws?documentId=doc-1&name=Guest+%26+Co");
+    expect(url).toBe("ws://localhost:8081/ws?roomId=room-1&documentId=doc+%26+1");
+  });
+});
+
+describe("buildSubprotocols", () => {
+  it("sends the access token next to the real protocol", () => {
+    expect(buildSubprotocols("abc.def.ghi")).toEqual(["studycollab", "bearer.abc.def.ghi"]);
   });
 });
 

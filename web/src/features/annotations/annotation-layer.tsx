@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { Annotation, AnnotationKind, Point } from "@/lib/realtime/messages";
+import { cn } from "@/lib/utils";
 import { useAnnotationStore } from "@/stores/annotation-store";
 import { getActiveColor, useToolStore, type Tool } from "@/stores/tool-store";
 
@@ -21,6 +22,7 @@ type AnnotationLayerProps = {
   pageNumber: number;
   width: number;
   height: number;
+  canEdit: boolean;
   onAnnotationCreated: (annotation: Annotation) => void;
   onCursorMove: (point: Point) => void;
   onCursorLeave: () => void;
@@ -32,6 +34,7 @@ export function AnnotationLayer({
   pageNumber,
   width,
   height,
+  canEdit,
   onAnnotationCreated,
   onCursorMove,
   onCursorLeave,
@@ -51,6 +54,9 @@ export function AnnotationLayer({
   }
 
   function handlePointerDown(event: React.PointerEvent<SVGSVGElement>) {
+    if (!canEdit) {
+      return;
+    }
     // Only the main mouse button, a pen tip or a finger starts a line.
     if (event.button !== 0) {
       return;
@@ -88,6 +94,10 @@ export function AnnotationLayer({
     };
 
     setDraftPoints(null);
+    // Our role may have changed while the line was being drawn.
+    if (!canEdit) {
+      return;
+    }
     onAnnotationCreated(newAnnotation);
   }
 
@@ -110,7 +120,7 @@ export function AnnotationLayer({
 
   return (
     <svg
-      className="absolute inset-0 cursor-crosshair touch-none"
+      className={cn("absolute inset-0", canEdit && "cursor-crosshair touch-none")}
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}

@@ -41,6 +41,9 @@ export const participantSchema = z.object({
   color: z.string(),
 });
 
+// What this person may do in the room. Matches RoomRole in the server code.
+export const roomRoleSchema = z.enum(["VIEWER", "EDITOR", "OWNER"]);
+
 // ---- Messages the browser sends ----
 
 // Every change to an annotation carries an operation ID (opId), unique per change.
@@ -90,6 +93,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
 export const welcomeMessageSchema = z.object({
   type: z.literal("welcome"),
   you: participantSchema,
+  role: roomRoleSchema,
   // Everyone connected to this document, including you.
   participants: z.array(participantSchema),
   // Everything drawn on this document so far.
@@ -141,6 +145,12 @@ export const annotationDeletedMessageSchema = z.object({
   annotationId: z.string(),
 });
 
+// Sent when the room's owner changes our role while we are connected.
+export const roleChangedMessageSchema = z.object({
+  type: z.literal("role_changed"),
+  role: roomRoleSchema,
+});
+
 export const errorMessageSchema = z.object({
   type: z.literal("error"),
   message: z.string(),
@@ -155,6 +165,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   annotationCreatedMessageSchema,
   annotationUpdatedMessageSchema,
   annotationDeletedMessageSchema,
+  roleChangedMessageSchema,
   errorMessageSchema,
 ]);
 
@@ -165,5 +176,6 @@ export type AnnotationKind = z.infer<typeof annotationKindSchema>;
 export type Annotation = z.infer<typeof annotationSchema>;
 export type AnnotationChanges = z.infer<typeof annotationChangesSchema>;
 export type Participant = z.infer<typeof participantSchema>;
+export type RoomRole = z.infer<typeof roomRoleSchema>;
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
