@@ -21,6 +21,18 @@ public final class MaterialResponses {
 
 	/** One document in a room, with its newest file. */
 	public record MaterialDetails(UUID id, String title, Instant createdAt, VersionDetails latestVersion) {
+
+		static MaterialDetails from(Material material, DocumentVersion latestVersion) {
+			VersionDetails versionDetails = new VersionDetails(
+					latestVersion.getId(),
+					latestVersion.getVersionNumber(),
+					latestVersion.getContentType(),
+					latestVersion.getSizeBytes(),
+					latestVersion.getProcessingStatus(),
+					latestVersion.getPageCount());
+			return new MaterialDetails(material.getId(), material.getTitle(), material.getCreatedAt(), versionDetails);
+		}
+
 	}
 
 	/** One uploaded file. pageCount is null until the worker has read the file. */
@@ -31,6 +43,10 @@ public final class MaterialResponses {
 			long sizeBytes,
 			ProcessingStatus processingStatus,
 			Integer pageCount) {
+	}
+
+	/** Permission to download one file. The versionId says which version of the document it is. */
+	public record DownloadLink(UUID versionId, String url, Instant expiresAt) {
 	}
 
 }

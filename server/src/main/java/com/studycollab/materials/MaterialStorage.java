@@ -15,11 +15,14 @@ import org.springframework.stereotype.Component;
 
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ChecksumMode;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
@@ -29,6 +32,12 @@ public class MaterialStorage {
 
 	/** How long an upload link works. S3 only checks this when the upload starts. */
 	public static final Duration UPLOAD_LINK_LIFETIME = Duration.ofMinutes(10);
+
+	/**
+	 * How long a download link works. Longer than for uploads, because pdf.js may fetch a large file
+	 * in parts while someone reads. Someone removed from the room can use their last link until it expires.
+	 */
+	public static final Duration DOWNLOAD_LINK_LIFETIME = Duration.ofHours(1);
 
 	private final S3Client s3Client;
 	private final S3Presigner s3Presigner;
@@ -78,6 +87,21 @@ public class MaterialStorage {
 		return new UploadLink(presignedRequest.url().toString(), headersToSend, presignedRequest.expiration());
 	}
 
+	/** Signs a link that lets a browser download one file straight from S3. */
+	public SignedDownload createDownloadLink(String storageKey) {
+		GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+				.bucket(bucket)
+				.key(storageKey)
+				.build();
+		GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+				.signatureDuration(DOWNLOAD_LINK_LIFETIME)
+				.getObjectRequest(getObjectRequest)
+				.build();
+		PresignedGetObjectRequest presignedRequest = s3Presigner.presignGetObject(presignRequest);
+
+		return new SignedDownload(presignedRequest.url().toString(), presignedRequest.expiration());
+	}
+
 	/** Asks S3 about an uploaded file, without downloading it. Empty if there is no file with this key. */
 	public Optional<StoredFile> findFile(String storageKey) {
 		HeadObjectRequest request = HeadObjectRequest.builder()
@@ -118,6 +142,9 @@ public class MaterialStorage {
 
 	/** What S3 knows about an uploaded file. The checksum is hex, or null if the file was uploaded without one. */
 	public record StoredFile(String contentType, Long sizeBytes, String checksumSha256) {
+	}
+
+	public record SignedDownload(String url, Instant expiresAt) {
 	}
 
 	/** A signed link, and the headers that must be sent along with the file. */

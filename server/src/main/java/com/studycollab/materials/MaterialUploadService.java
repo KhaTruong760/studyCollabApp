@@ -12,7 +12,6 @@ import com.studycollab.common.web.ApiException;
 import com.studycollab.identity.Profile;
 import com.studycollab.materials.MaterialResponses.CreatedUpload;
 import com.studycollab.materials.MaterialResponses.MaterialDetails;
-import com.studycollab.materials.MaterialResponses.VersionDetails;
 import com.studycollab.materials.MaterialStorage.StoredFile;
 import com.studycollab.materials.MaterialStorage.UploadLink;
 import com.studycollab.rooms.RoomAccessChecker;
@@ -85,7 +84,7 @@ public class MaterialUploadService {
 		if (existingVersion.isPresent()) {
 			DocumentVersion version = existingVersion.get();
 			Material material = materialRepository.findById(version.getMaterialId()).orElseThrow();
-			return buildMaterialDetails(material, version);
+			return MaterialDetails.from(material, version);
 		}
 
 		String title = cleanTitle(requestedTitle);
@@ -113,18 +112,7 @@ public class MaterialUploadService {
 				me.getId());
 		documentVersionRepository.save(version);
 
-		return buildMaterialDetails(material, version);
-	}
-
-	private static MaterialDetails buildMaterialDetails(Material material, DocumentVersion version) {
-		VersionDetails versionDetails = new VersionDetails(
-				version.getId(),
-				version.getVersionNumber(),
-				version.getContentType(),
-				version.getSizeBytes(),
-				version.getProcessingStatus(),
-				version.getPageCount());
-		return new MaterialDetails(material.getId(), material.getTitle(), material.getCreatedAt(), versionDetails);
+		return MaterialDetails.from(material, version);
 	}
 
 	private static String cleanTitle(String requestedTitle) {
