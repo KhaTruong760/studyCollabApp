@@ -11,6 +11,15 @@ MAX_RECEIVES=3
 
 awslocal s3 mb "s3://${BUCKET}" 2>/dev/null || true
 
+# Lets the web app upload to and read from the bucket straight from the browser (CORS).
+awslocal s3api put-bucket-cors --bucket "${BUCKET}" --cors-configuration '{
+  "CORSRules": [{
+    "AllowedOrigins": ["http://localhost:3000"],
+    "AllowedMethods": ["GET", "PUT"],
+    "AllowedHeaders": ["*"]
+  }]
+}'
+
 for queue in "${QUEUES[@]}"; do
   dlq_url=$(awslocal sqs create-queue --queue-name "${queue}-dlq" --query QueueUrl --output text)
   dlq_arn=$(awslocal sqs get-queue-attributes --queue-url "${dlq_url}" \

@@ -1,0 +1,48 @@
+package com.studycollab.materials;
+
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.studycollab.identity.CurrentProfileLookup;
+import com.studycollab.identity.Profile;
+import com.studycollab.materials.MaterialResponses.CreatedUpload;
+
+/** REST endpoints for the documents in a room. The rules are in {@link MaterialUploadService}. */
+@RestController
+// Written out in full because our Profile entity has the same name as Spring's @Profile annotation.
+@org.springframework.context.annotation.Profile("api")
+public class MaterialController {
+
+	private final MaterialUploadService materialUploadService;
+	private final CurrentProfileLookup currentProfileLookup;
+
+	public MaterialController(MaterialUploadService materialUploadService, CurrentProfileLookup currentProfileLookup) {
+		this.materialUploadService = materialUploadService;
+		this.currentProfileLookup = currentProfileLookup;
+	}
+
+	/** The first step of an upload: get a link to send the file to. */
+	@PostMapping("/api/rooms/{roomId}/uploads")
+	public ResponseEntity<CreatedUpload> createUpload(
+			@AuthenticationPrincipal Jwt accessToken,
+			@PathVariable UUID roomId,
+			@RequestBody CreateUploadRequest request) {
+		Profile me = currentProfileLookup.requireProfile(accessToken);
+		CreatedUpload upload = materialUploadService.createUpload(
+				roomId, me, request.contentType(), request.sizeBytes(), request.checksumSha256());
+		return ResponseEntity.status(HttpStatus.CREATED).body(upload);
+	}
+
+	/** Describes the file the browser is about to upload. */
+	public record CreateUploadRequest(String contentType, Long sizeBytes, String checksumSha256) {
+	}
+
+}

@@ -42,6 +42,11 @@ app:
     region: ${AWS_REGION:us-east-1}
     # LocalStack in development; leave empty in AWS so the SDK uses the real endpoints.
     endpoint: ${AWS_ENDPOINT:http://localhost:4566}
+    # The address browsers use for the links we sign. In Docker Compose it differs from the endpoint above,
+    # because a browser can't reach http://localstack:4566. Leave empty in AWS.
+    public-endpoint: ${AWS_PUBLIC_ENDPOINT:${app.aws.endpoint}}
+    # The private S3 bucket for uploaded files. infra/localstack/init-aws.sh creates the local one.
+    materials-bucket: ${MATERIALS_BUCKET:study-collab-materials}
 
 management:
   endpoints:

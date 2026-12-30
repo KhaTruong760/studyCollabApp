@@ -71,6 +71,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-studycollab}
       REDIS_HOST: redis
       AWS_ENDPOINT: http://localstack:4566
+      # Upload links are opened by the browser, which runs outside the Compose network.
+      AWS_PUBLIC_ENDPOINT: http://localhost:4566
     ports:
       - "8080:8080"
     depends_on:
