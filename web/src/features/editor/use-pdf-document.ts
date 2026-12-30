@@ -53,6 +53,10 @@ export function usePdfDocument(url: string): PdfDocumentResult {
 
     return () => {
       isCancelled = true;
+      // Do not keep a reference to a document that is about to be destroyed. Next.js can hide
+      // this page and show it again later with its old state, and a destroyed document crashes
+      // when it is used.
+      setPdfDocument(null);
       if (loadingTask !== null) {
         // Frees the worker and the memory used by the document.
         loadingTask.destroy();
@@ -75,9 +79,15 @@ export function usePdfPage(pdfDocument: PDFDocumentProxy | null, pageNumber: num
     let isCancelled = false;
 
     async function loadPage(openDocument: PDFDocumentProxy) {
-      const loadedPage = await openDocument.getPage(pageNumber);
-      if (!isCancelled) {
-        setPdfPage(loadedPage);
+      try {
+        const loadedPage = await openDocument.getPage(pageNumber);
+        if (!isCancelled) {
+          setPdfPage(loadedPage);
+        }
+      } catch (error) {
+        if (!isCancelled) {
+          console.error("Could not load the PDF page", error);
+        }
       }
     }
 
@@ -87,6 +97,15 @@ export function usePdfPage(pdfDocument: PDFDocumentProxy | null, pageNumber: num
       isCancelled = true;
     };
   }, [pdfDocument, pageNumber]);
+
+  // When the document closes or changes, forget the page that belonged to it.
+  // This is a separate effect so that changing pages keeps the old page visible until the new
+  // one is ready.
+  useEffect(() => {
+    return () => {
+      setPdfPage(null);
+    };
+  }, [pdfDocument]);
 
   return pdfPage;
 }
