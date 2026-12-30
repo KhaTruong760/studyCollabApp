@@ -4,12 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { CognitoError, resendConfirmationCode, signIn } from "@/lib/auth/cognito";
+import { readNextPath } from "@/lib/auth/next-path";
 import { saveSession } from "@/lib/auth/session";
 import { getAuthErrorMessage } from "@/features/auth/auth-error-message";
 import { ConfirmEmailForm } from "@/features/auth/confirm-email-form";
 import { FormError, PasswordField, SubmitButton, TextField } from "@/features/auth/form-controls";
 
-// Signs the user in with email and password, saves the tokens and goes to the home page.
+// Signs the user in with email and password, saves the tokens and goes to the page
+// they were trying to open (see next-path.ts), or the home page.
 //
 // If the user signed up but never confirmed their email, Cognito refuses the sign-in.
 // In that case we send a fresh code and show the confirm step right here.
@@ -23,10 +25,10 @@ export function SignInForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
 
-  async function signInAndGoHome() {
+  async function signInAndContinue() {
     const tokens = await signIn(email.trim(), password);
     saveSession(tokens);
-    router.push("/");
+    router.push(readNextPath(window.location.search));
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -35,8 +37,8 @@ export function SignInForm() {
     setErrorMessage(null);
 
     try {
-      await signInAndGoHome();
-      // Keep the button disabled while the home page loads.
+      await signInAndContinue();
+      // Keep the button disabled while the next page loads.
       return;
     } catch (error) {
       const isUnconfirmed = error instanceof CognitoError && error.code === "UserNotConfirmedException";
@@ -60,7 +62,7 @@ export function SignInForm() {
   }
 
   if (needsEmailConfirmation) {
-    return <ConfirmEmailForm email={email.trim()} onConfirmed={signInAndGoHome} />;
+    return <ConfirmEmailForm email={email.trim()} onConfirmed={signInAndContinue} />;
   }
 
   return (

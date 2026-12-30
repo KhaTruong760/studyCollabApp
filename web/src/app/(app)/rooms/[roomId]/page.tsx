@@ -1,9 +1,21 @@
-// Placeholder page so the route builds. Replace with the real screen.
-export default function RoomPage() {
+import { Suspense } from "react";
+
+import { AppHeader } from "@/components/layout/app-header";
+import { RoomOverview } from "@/features/rooms/room-overview";
+
+// /rooms/:roomId
+export default function RoomPage({ params }: PageProps<"/rooms/[roomId]">) {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-2 p-8">
-      <h1 className="text-2xl font-semibold">Room</h1>
-      <p className="text-muted-foreground">Materials shared in this room will show up here.</p>
-    </main>
+    <div className="flex flex-1 flex-col bg-[#FAF8F3]">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-10">
+        {/* The URL params are only known when a request arrives, so Next.js needs a <Suspense> fallback. */}
+        <Suspense fallback={<p className="text-[#6B6B6B]">Loading the room…</p>}>
+          {params.then((resolvedParams) => (
+            <RoomOverview roomId={resolvedParams.roomId} />
+          ))}
+        </Suspense>
+      </main>
+    </div>
   );
 }

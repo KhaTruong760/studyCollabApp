@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
+import { addNextPath } from "@/lib/auth/next-path";
 import { isSignedIn } from "@/lib/auth/session";
 
 // Shows its children only to signed-in users. Everyone else is sent to /sign-in.
@@ -18,8 +19,12 @@ export function RequireSession({ children }: { children: React.ReactNode }) {
   const signedIn = useSyncExternalStore(subscribeToNothing, isSignedIn, getServerValue);
 
   useEffect(() => {
-    if (!signedIn) {
-      router.replace("/sign-in");
+    // Ask isSignedIn() again instead of trusting "signedIn". Right after a page load, "signedIn" is
+    // still the server value (false), and we would send signed-in users away on every refresh.
+    if (!isSignedIn()) {
+      // Come back to this page after signing in.
+      const currentPath = window.location.pathname + window.location.search;
+      router.replace(addNextPath("/sign-in", currentPath));
     }
   }, [signedIn, router]);
 

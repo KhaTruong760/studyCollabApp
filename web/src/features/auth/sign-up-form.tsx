@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { signIn, signUp } from "@/lib/auth/cognito";
+import { readNextPath } from "@/lib/auth/next-path";
 import { saveSession } from "@/lib/auth/session";
 import { getAuthErrorMessage } from "@/features/auth/auth-error-message";
 import { ConfirmEmailForm } from "@/features/auth/confirm-email-form";
@@ -11,7 +12,8 @@ import { FormError, PasswordField, SubmitButton, TextField } from "@/features/au
 
 // Sign-up happens in two steps:
 //   1. "details": the user enters a display name, email and password, and Cognito creates the account.
-//   2. "confirm": the user types the code Cognito emailed them. Then we sign them in and go home.
+//   2. "confirm": the user types the code Cognito emailed them. Then we sign them in and go to
+//      the page they were trying to open (see next-path.ts), or the home page.
 
 type Step = "details" | "confirm";
 
@@ -45,7 +47,7 @@ export function SignUpForm() {
   async function signInAfterConfirming() {
     const tokens = await signIn(email.trim(), password);
     saveSession(tokens);
-    router.push("/");
+    router.push(readNextPath(window.location.search));
   }
 
   if (step === "confirm") {

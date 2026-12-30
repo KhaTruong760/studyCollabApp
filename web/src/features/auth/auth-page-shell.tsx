@@ -1,5 +1,7 @@
-import Link from "next/link";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { Suspense } from "react";
+import { BookOpen } from "lucide-react";
+
+import { AuthSwitchLink } from "@/features/auth/auth-switch-link";
 
 // The two-column frame shared by the sign-in and sign-up pages (see design/sign-in.png).
 // Left: the brand panel with a headline. Right: a link to the other page and the form.
@@ -52,10 +54,10 @@ export function AuthPageShell({
       <main className="flex flex-1 flex-col bg-[#FAF8F3] p-8 md:p-14">
         <div className="flex justify-end gap-6 text-sm">
           <span className="text-[#6B6B6B]">{switchPrompt}</span>
-          <Link href={switchLinkHref} className="flex items-center gap-1 font-semibold text-[#376E50] hover:underline">
-            {switchLinkText}
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
+          {/* The link reads the query string, which is only known in the browser, so it needs <Suspense>. */}
+          <Suspense fallback={null}>
+            <AuthSwitchLink text={switchLinkText} href={switchLinkHref} />
+          </Suspense>
         </div>
 
         <div className="flex flex-1 items-center justify-center py-10">
