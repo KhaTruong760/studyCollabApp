@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.studycollab.identity.CurrentProfileLookup;
 import com.studycollab.identity.Profile;
 import com.studycollab.materials.MaterialResponses.CreatedUpload;
+import com.studycollab.materials.MaterialResponses.MaterialDetails;
 
 /** REST endpoints for the documents in a room. The rules are in {@link MaterialUploadService}. */
 @RestController
@@ -41,8 +42,23 @@ public class MaterialController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(upload);
 	}
 
+	/** The last step of an upload: add the uploaded file to the room as a document. Safe to repeat. */
+	@PostMapping("/api/rooms/{roomId}/uploads/{uploadId}/finalize")
+	public MaterialDetails finalizeUpload(
+			@AuthenticationPrincipal Jwt accessToken,
+			@PathVariable UUID roomId,
+			@PathVariable UUID uploadId,
+			@RequestBody FinalizeUploadRequest request) {
+		Profile me = currentProfileLookup.requireProfile(accessToken);
+		return materialUploadService.finalizeUpload(roomId, uploadId, me, request.title());
+	}
+
 	/** Describes the file the browser is about to upload. */
 	public record CreateUploadRequest(String contentType, Long sizeBytes, String checksumSha256) {
+	}
+
+	/** The title shown in the documents list. */
+	public record FinalizeUploadRequest(String title) {
 	}
 
 }

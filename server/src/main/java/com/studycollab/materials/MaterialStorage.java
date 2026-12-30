@@ -7,27 +7,38 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.ChecksumMode;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
-/** Where uploaded files live in S3, and how browsers get permission to put them there. */
+/** Where uploaded files live in S3, how browsers get permission to put them there, and what has arrived. */
 @Component
 public class MaterialStorage {
 
 	/** How long an upload link works. S3 only checks this when the upload starts. */
 	public static final Duration UPLOAD_LINK_LIFETIME = Duration.ofMinutes(10);
 
+	private final S3Client s3Client;
 	private final S3Presigner s3Presigner;
 	private final String bucket;
 
-	public MaterialStorage(S3Presigner s3Presigner, @Value("${app.aws.materials-bucket}") String bucket) {
+	public MaterialStorage(
+			S3Client s3Client,
+			S3Presigner s3Presigner,
+			@Value("${app.aws.materials-bucket}") String bucket) {
+		this.s3Client = s3Client;
 		this.s3Presigner = s3Presigner;
 		this.bucket = bucket;
 	}
@@ -67,6 +78,31 @@ public class MaterialStorage {
 		return new UploadLink(presignedRequest.url().toString(), headersToSend, presignedRequest.expiration());
 	}
 
+	/** Asks S3 about an uploaded file, without downloading it. Empty if there is no file with this key. */
+	public Optional<StoredFile> findFile(String storageKey) {
+		HeadObjectRequest request = HeadObjectRequest.builder()
+				.bucket(bucket)
+				.key(storageKey)
+				// Without this, S3 leaves the checksum out of its answer.
+				.checksumMode(ChecksumMode.ENABLED)
+				.build();
+
+		HeadObjectResponse response;
+		try {
+			response = s3Client.headObject(request);
+		} catch (NoSuchKeyException exception) {
+			return Optional.empty();
+		}
+
+		// S3 answers with base64, but we write checksums as hex.
+		String checksumSha256 = null;
+		if (response.checksumSHA256() != null) {
+			byte[] checksumBytes = Base64.getDecoder().decode(response.checksumSHA256());
+			checksumSha256 = HexFormat.of().formatHex(checksumBytes);
+		}
+		return Optional.of(new StoredFile(response.contentType(), response.contentLength(), checksumSha256));
+	}
+
 	/** The signed headers the web app must set itself. Browsers fill in the other two and don't let a page set them. */
 	private static Map<String, String> findHeadersToSend(Map<String, List<String>> signedHeaders) {
 		Map<String, String> headersToSend = new HashMap<>();
@@ -78,6 +114,10 @@ public class MaterialStorage {
 			}
 		}
 		return headersToSend;
+	}
+
+	/** What S3 knows about an uploaded file. The checksum is hex, or null if the file was uploaded without one. */
+	public record StoredFile(String contentType, Long sizeBytes, String checksumSha256) {
 	}
 
 	/** A signed link, and the headers that must be sent along with the file. */

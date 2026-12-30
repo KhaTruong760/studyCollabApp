@@ -19,4 +19,18 @@ public final class MaterialResponses {
 	public record CreatedUpload(UUID uploadId, String uploadUrl, Map<String, String> uploadHeaders, Instant expiresAt) {
 	}
 
+	/** One document in a room, with its newest file. */
+	public record MaterialDetails(UUID id, String title, Instant createdAt, VersionDetails latestVersion) {
+	}
+
+	/** One uploaded file. pageCount is null until the worker has read the file. */
+	public record VersionDetails(
+			UUID id,
+			int versionNumber,
+			String contentType,
+			long sizeBytes,
+			ProcessingStatus processingStatus,
+			Integer pageCount) {
+	}
+
 }
